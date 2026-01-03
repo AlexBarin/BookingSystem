@@ -1,0 +1,111 @@
+@baseUrl = http://localhost:8080
+@adminUsername = alex_admin
+@adminPassword = 123456
+@userUsername = alex_user
+@userPassword = 1234567
+
+### (0) Health check for gateway
+GET {{baseUrl}}/actuator/health
+
+
+### (0) Login as ADMIN -> saves {{adminToken}}
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+X-Trace-Id: {{$uuid}}
+
+{
+  "username": "{{adminUsername}}",
+  "password": "{{adminPassword}}"
+}
+
+> {%
+  client.global.set('adminToken', response.body.accessToken);
+%}
+
+
+### (2) Login as USER -> saves {{userToken}}
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+X-Trace-Id: {{$uuid}}
+
+{
+  "username": "{{userUsername}}",
+  "password": "{{userPassword}}"
+}
+
+> {%
+  client.global.set('token', response.body.accessToken);
+%}
+
+
+### (0) 401 check: hotels without token (must be 401)
+GET {{baseUrl}}/api/hotels
+X-Trace-Id: {{$uuid}}
+
+### (1) List hotels
+GET {{baseUrl}}/api/hotels
+Authorization: Bearer {{token}}
+
+### (2) List rooms (optionally by hotelId)
+GET {{baseUrl}}/api/rooms?hotelId=1
+Authorization: Bearer {{token}}
+
+### (3) Recommend rooms by dates (availability + fair distribution)
+GET {{baseUrl}}/api/rooms/recommend?hotelId=1&startDate=2030-01-10&endDate=2030-01-12
+Authorization: Bearer {{token}}
+
+### (4) Create booking (idempotent by X-Request-Id)
+POST {{baseUrl}}/api/bookings
+Authorization: Bearer {{token}}
+Content-Type: application/json
+X-Request-Id: demo-request-001
+
+{
+  "roomId": 2,
+  "startDate": "2030-01-10",
+  "endDate": "2030-01-12"
+}
+
+### (5) Repeat the same requestId (should return the same booking, no extra hotel call)
+POST {{baseUrl}}/api/bookings
+Authorization: Bearer {{token}}
+Content-Type: application/json
+X-Request-Id: demo-request-001
+
+{
+  "roomId": 2,
+  "startDate": "2030-01-10",
+  "endDate": "2030-01-12"
+}
+
+### (6) List "my" bookings with pagination
+GET {{baseUrl}}/api/bookings?page=0&size=20&sort=createdAt,desc
+Authorization: Bearer {{token}}
+
+### (7) Cancel booking by id (best-effort release in hotel-service)
+DELETE {{baseUrl}}/api/bookings/1
+Authorization: Bearer {{token}}
+
+### (8) Hotel occupancy stats by dates
+GET {{baseUrl}}/api/rooms/stats?hotelId=1&from=2030-01-01&to=2030-02-01
+Authorization: Bearer {{token}}
+
+### (9) ADMIN: create a hotel
+POST {{baseUrl}}/api/hotels
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "name": "New Hotel",
+  "address": "Helsinki"
+}
+
+### (10) ADMIN: create a room
+POST {{baseUrl}}/api/rooms
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "hotelId": 1,
+  "number": "999"
+}
